@@ -168,7 +168,7 @@ function render() {
     </div>
     <div class="limits">
       <div class="limit"><b>${cycle === 1 ? `${INFO.minDays}–${INFO.maxDays}` : INFO.maxDays}</b><span>${cycle === 1 ? 'дней отпуска' : 'дней к распределению'}</span></div>
-      <div class="limit"><b>${limit}</b><span>чел. одновременно</span></div>
+      <div class="limit"><b>${INFO.overlapPercent == null ? limit : escapeHtml(INFO.overlapPercent) + '%'}</b><span>${INFO.overlapPercent == null ? 'чел. одновременно' : 'от более короткого периода'}</span></div>
       <div class="limit"><b>1</b><span>отправка</span></div>
     </div>
   </div>
@@ -216,7 +216,7 @@ function render() {
         <ul class="rules-mini">
           <li>${cycle === 1 ? 'Основной период — <b>14–21 день</b>.' : 'Каждый период во втором цикле — <b>3–14 дней</b>.'}</li>
           <li>Всего <b>28 календарных дней</b> в год (этот цикл — ${cycle === 1 ? 'первая часть' : 'остаток'}).</li>
-          <li>Одновременно в отпуске не более <b>${INFO.rules ? INFO.rules.minPercent : 10}%</b> отдела.</li>
+          <li>${overlapRuleText()}</li>
           <li>С 15 по 31 декабря — только по согласованию.</li>
         </ul>
       </div>
@@ -244,7 +244,7 @@ function renderReference() {
     <details class="glass reference-card"><summary>Правила выбора отпуска</summary><ul>
       <li>Годовая норма — ${escapeHtml(rules.totalDays ?? 28)} дней; праздничные дни в отпуск не входят.</li>
       <li>Основной период — ${escapeHtml(rules.mainMin ?? 14)}–${escapeHtml(rules.mainMax ?? 21)} дней; минимальная часть — ${escapeHtml(rules.partMin ?? 3)} дня.</li>
-      <li>Одновременно могут отдыхать не более ${escapeHtml(INFO.limit)} сотрудников. Возможны дополнительные ограничения для отдельных коллег.</li>
+      <li>${overlapRuleText()}</li>
       <li>Выбирайте даты только в разрешённых месяцах. После отправки выбор можно сбросить до утверждения, пока ссылка действует.</li>
       <li>С 15 по 31 декабря — только по согласованию.</li>
     </ul></details>
@@ -293,12 +293,38 @@ function setCalc(i) {
   el.innerHTML = c ? `<b>${c.vac}</b> дн.${c.hol ? ` + ${c.hol} пр.д` : ''} <span style="color:#64748b;margin-left:6px">${c.work} раб.</span>` : '<span style="color:#64748b">выберите даты</span>';
 }
 
+function overlapRuleText() {
+  if (INFO.overlapPercent == null) return `Одновременно могут отдыхать не более ${escapeHtml(INFO.limit)} сотрудников.`;
+  return `С отпуском коллеги может совпадать до ${escapeHtml(INFO.overlapPercent)}% более короткого периода. Праздники не входят в расчёт. Для ЦО, корпоративной связи и отдельных пар есть запрет на пересечение.`;
+}
+
+function overlapFeedback(period) {
+  if (!Array.isArray(INFO.overlapPeriods)) {
+    const count = busyCountFor(period.start, period.end);
+    const limit = INFO.limit || 1;
+    return count < limit ? [] : [`Уже ${count} в отпуске, лимит ${limit}. Выберите другие даты.`];
+  }
+  const days = calc(period.start, period.end)?.vac || 0;
+  return INFO.overlapPeriods.flatMap((other) => {
+    if (period.end < other.start || other.end < period.start) return [];
+    const start = period.start > other.start ? period.start : other.start;
+    const end = period.end < other.end ? period.end : other.end;
+    const colleague = other.name ? ` с отпуском коллеги «${escapeHtml(other.name)}»` : ' с отпуском коллеги';
+    if (other.own) return [`Пересечение с вашим графиком ${fmtRange(start, end)}.`];
+    if (other.blocked) return [`Пересечение${colleague} запрещено ${fmtRange(start, end)}.`];
+    const common = calc(start, end)?.vac || 0;
+    const otherDays = calc(other.start, other.end)?.vac || 0;
+    const limit = Math.floor(Math.min(days, otherDays) * INFO.overlapPercent / 100);
+    if (common <= limit) return [];
+    return [`Пересечение${colleague} ${fmtRange(start, end)} — ${common} дн., допустимо ${limit}.`];
+  });
+}
+
 function validateLocal() {
   const issues = [];
   const filled = periods.filter((p) => p.start && p.end);
   const cycle = INFO.cycle;
   const months = INFO.months || [];
-  const limit = INFO.limit || 1;
 
   if (!filled.length) return { ok: false, issues: [{ t: 'Выберите даты периода.', cls: '' }], total: 0 };
   if (periods.some(p => Boolean(p.start) !== Boolean(p.end))) {
@@ -344,8 +370,7 @@ function validateLocal() {
   if (cycle === 1 && filled.length > 1) issues.push({ t: 'В первом цикле — один период.', cls: 'err' });
 
   for (const p of filled) {
-    const cnt = busyCountFor(p.start, p.end);
-    if (cnt >= limit) issues.push({ t: `${fmtRange(p.start, p.end)} — уже ${cnt} ${plural(cnt, 'человек', 'человека', 'человек')} в отпуске, лимит ${limit}. Выберите другие даты.`, cls: 'err' });
+    overlapFeedback(p).forEach((t) => issues.push({ t, cls: 'err' }));
   }
 
   if (!issues.length) issues.push({ t: 'Период подходит: ограничения соблюдены.', cls: 'ok' });

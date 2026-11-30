@@ -287,9 +287,16 @@ function bestWindowsYear(len = 14, top = 8) {
 }
 
 /* -------------------------------------------------------------- валидация */
-function maxConcurrent() {
-  const pct = D.rules.maxPercent;
-  return Math.max(1, Math.floor(D.employees.length * pct / 100));
+function overlapRule(a, b) {
+  const isCenter = (person) => D.rules.exclusiveGroup.includes(person.id)
+    || /(?:^|[^\p{L}\p{N}_])цо(?:$|[^\p{L}\p{N}_])/iu.test(person.role || '');
+  const isCorporate = (person) => /(корп\.\s*связ|корпоративн\p{L}*\s+связ)/iu.test(person.role || '');
+  if (a.id === b.id) return 'same_employee';
+  if (isCenter(a) && isCenter(b)) return 'exclusive';
+  if (isCorporate(a) && isCorporate(b)) return 'corporate';
+  if (D.rules.forbiddenPairs.some(([first, second]) =>
+    (a.id === first && b.id === second) || (a.id === second && b.id === first))) return 'pair';
+  return null;
 }
 
 function validate(periods = state.entries) {
@@ -309,68 +316,21 @@ function validate(periods = state.entries) {
       issues.push({ type: 'warn', periods: [e], text: `<b>${name(e.empId)}</b>: один период ${c.vac} дн. — по регламенту основная часть 14–21 день, остальное дробится.` });
     }
   }
-  entries.forEach((entry, index) => {
+  // Проверяем пересечение каждой пары, включая собственные периоды сотрудника.
+  for (const [index, entry] of entries.entries()) {
     for (const earlier of entries.slice(0, index)) {
-      if (earlier.empId !== entry.empId || !overlaps(earlier, entry)) continue;
-      issues.push({ type: 'err', kind: 'same_employee', periods: [earlier, entry], text: `<b>${name(entry.empId)}</b>: собственные периоды пересекаются (${fmtRange(earlier.start, earlier.end)} и ${fmtRange(entry.start, entry.end)}).` });
+      if (!overlaps(earlier, entry)) continue;
+      const start = entry.start;
+      const end = earlier.end < entry.end ? earlier.end : entry.end;
+      const people = [earlier, entry].map((period) => byId[period.empId] || { id: period.empId });
+      const restriction = overlapRule(...people);
+      const days = calcPeriod(start, end)?.vac || 0;
+      const shorter = Math.min(calcPeriod(earlier.start, earlier.end)?.vac || 0, calcPeriod(entry.start, entry.end)?.vac || 0);
+      const limit = Math.floor(shorter * (D.rules.maxPercent ?? 10) / 100);
+      if (!restriction && days <= limit) continue;
+      const issue = { type: 'err', kind: restriction || 'overlap', periods: [earlier, entry], start, end, days, limit };
+      issues.push({ ...issue, text: describeCloudIssue(issue) });
     }
-  });
-
-  // 2. запрещённые пары
-  for (const [a, b] of D.rules.forbiddenPairs) {
-    for (const ea of entries.filter((x) => x.empId === a)) {
-      for (const eb of entries.filter((x) => x.empId === b)) {
-        if (overlaps(ea, eb)) {
-          issues.push({ type: 'err', kind: 'pair', periods: [ea, eb], text: `<b>${name(a)} + ${name(b)}</b> не могут быть в отпуске одновременно (${fmtRange(ea.start, ea.end)} ∩ ${fmtRange(eb.start, eb.end)}).` });
-        }
-      }
-    }
-  }
-
-  // 3. ЦО — только один
-  const group = D.rules.exclusiveGroup;
-  for (let i = 0; i < group.length; i++) {
-    for (let j = i + 1; j < group.length; j++) {
-      for (const ea of entries.filter((x) => x.empId === group[i])) {
-        for (const eb of entries.filter((x) => x.empId === group[j])) {
-          if (overlaps(ea, eb)) {
-            issues.push({ type: 'err', kind: 'exclusive', periods: [ea, eb], text: `<b>ЦО: ${name(group[i])} и ${name(group[j])}</b> — одновременно может отсутствовать только один (${fmtRange(ea.start, ea.end)} и ${fmtRange(eb.start, eb.end)}).` });
-          }
-        }
-      }
-    }
-  }
-
-  // 4. 10% отдела одновременно
-  const limit = maxConcurrent();
-  const dayLoad = new Map();
-  for (const e of entries) {
-    let d = parse(e.start);
-    const end = parse(e.end);
-    while (d <= end) {
-      const k = iso(d);
-      if (!dayLoad.has(k)) dayLoad.set(k, new Set());
-      dayLoad.get(k).add(e.empId);
-      d = addDays(d, 1);
-    }
-  }
-  const over = [...dayLoad.entries()].filter(([, s]) => s.size > limit).sort((a, b) => a[0].localeCompare(b[0]));
-  if (over.length) {
-    const ranges = [];
-    for (const [d, set] of over) {
-      const names = [...set].map(name).join(', ');
-      const lastR = ranges[ranges.length - 1];
-      if (lastR && dayDiff(lastR.end, d) === 1 && lastR.names === names) lastR.end = d;
-      else ranges.push({ start: d, end: d, names });
-    }
-    ranges.forEach((r) => {
-      issues.push({
-        type: 'err',
-        kind: 'limit',
-        periods: entries.filter((e) => overlaps(e, r)),
-        text: `<b>Лимит ${escapeHtml(D.rules.maxPercent)}% отдела</b> (максимум ${limit} ${plural(limit, 'человек', 'человека', 'человек')} одновременно) превышен ${fmtRange(r.start, r.end)}: ${r.names}.`,
-      });
-    });
   }
 
   // 5. декабрь 15–31
@@ -414,7 +374,7 @@ function renderFacts() {
     ['Норма отпуска', D.rules.totalDays + ' дн.'],
     ['Рабочих дней 2027', CAL.totalWork],
     ['Праздников', CAL.totalHolidays],
-    ['Лимит одновременно', D.rules.maxPercent + '%'],
+    ['Допустимое пересечение', (D.rules.maxPercent ?? 10) + '% срока'],
     ['Периодов внесено', state.entries.length],
   ];
   $('#facts').innerHTML = items.map(([k, v]) => `<div class="fact">${escapeHtml(k)}: <b>${escapeHtml(v)}</b></div>`).join('');
@@ -466,7 +426,7 @@ function renderPriority(animate = true) {
     head ? `★ ${head.short} — руководитель, утверждает график` : null,
     `Порог очереди: Lvl ≥ ${state.minLvl}`,
     `В 1-й очереди: ${eligibleCount} из ${ordered.length}`,
-    `Максимум одновременно: ${D.rules.maxPercent}% (${maxConcurrent()})`,
+    `До ${D.rules.maxPercent ?? 10}% пересечения отпусков`,
   ].filter(Boolean);
   $('#heroChips').innerHTML = chips.map((c, i) => `<span class="chip" style="animation-delay:${i * 60}ms">${escapeHtml(c)}</span>`).join('');
   ringUpdate(eligibleCount, ordered.length);
@@ -769,7 +729,9 @@ function describeCloudIssue(issue) {
   const reason = {
     same_employee: 'Пересекаются периоды одного сотрудника',
     exclusive: 'Одновременно может отсутствовать только один сотрудник ЦО',
+    corporate: 'Сотрудники корпоративной связи не могут быть в отпуске одновременно',
     pair: 'Этим сотрудникам нельзя быть в отпуске одновременно',
+    overlap: `Пересечение отпусков — ${escapeHtml(issue.days)} дн., допустимо ${escapeHtml(issue.limit)} дн.`,
     limit: `Превышен лимит одновременного отсутствия (${escapeHtml(issue.limit)} чел.)`,
     total: `Превышена годовая норма (${escapeHtml(issue.days)} из ${escapeHtml(issue.limit)} дн.)`,
   }[issue.kind];
@@ -990,7 +952,7 @@ function renderRules() {
       h: 'Из регламента (Confluence)',
       items: [
         'Ежегодный отпуск — <b>28 календарных дней</b>.',
-        'Одновременно в отпуске — <b>не более 10%</b> сотрудников отдела.',
+        `С отпуском коллеги может совпадать не более <b>${escapeHtml(D.rules.maxPercent ?? 10)}% более короткого периода</b>. Праздники не входят в расчёт.`,
         'Один период — <b>14–21 день</b>, минимальная продолжительность периода — <b>3 дня</b>.',
         'С 15 по 31 декабря — только по согласованию с руководителем ОТП.',
         'График на следующий год составляется <b>с октября по ноябрь</b> и утверждается руководителем ОТП и генеральным директором.',
@@ -1004,7 +966,7 @@ function renderRules() {
           const names = [a, b].map((id) => D.employees.find((employee) => employee.id === id)?.short || id);
           return `${escapeHtml(names.join(' + '))} — одновременно нет.`;
         }),
-        ...(D.rules.exclusiveGroup.length ? ['Сотрудники ЦО — одновременно только один.'] : []),
+        'В ЦО и в корпоративной связи сотрудники одной группы не могут отдыхать одновременно.',
         ...(!D.rules.forbiddenPairs.length && !D.rules.exclusiveGroup.length ? ['Ограничения для отдельных сотрудников не заданы.'] : []),
       ],
     },
@@ -1234,7 +1196,7 @@ ${info.forbiddenPeriods && info.forbiddenPeriods.length ? '\nЗапрещённ�
 ${link}
 
 Как считаются дни: отпуск в календарных днях, нерабочие праздничные дни в него не входят и продлевают отдых — в форме это видно как «14 дней + 1 пр.д».
-Одновременно в отпуске может быть не более 10% отдела, поэтому форма проверит занятость и не даст выбрать конфликтный период.
+С отпуском коллеги может совпадать до ${D.rules.maxPercent ?? 10}% более короткого периода, с округлением вниз. Для ЦО, корпоративной связи и запрещённых пар действуют отдельные ограничения.
 
 Если ссылка не открывается или период нужно поменять — напишите руководителю ОТП.`;
 }
