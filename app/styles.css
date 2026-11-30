@@ -510,3 +510,9 @@ input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
   gap: 8px 16px;
 }
 .vacation-review-row ul { margin: 6px 0; padding-inline-start: 18px; }
+.submitted-period + .submitted-period { margin-top: 14px; }
+.period-review-notes { padding: 0; margin: 7px 0; list-style: none; white-space: normal; min-width: 220px; }
+.period-review-note { padding: 8px 10px; margin: 5px 0; border: 1px solid; border-radius: 8px; line-height: 1.5; }
+.period-review-note.err { border-color: #fb7185; background: rgba(251, 113, 133, .1); color: #fecdd3; }
+.period-review-note.warn { border-color: #f59e0b; background: rgba(245, 158, 11, .1); color: #fde68a; }
+.period-review-note.info { border-color: #38bdf8; background: rgba(56, 189, 248, .1); color: #bae6fd; }
