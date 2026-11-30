@@ -168,7 +168,7 @@ function render() {
     </div>
     <div class="limits">
       <div class="limit"><b>${cycle === 1 ? `${INFO.minDays}–${INFO.maxDays}` : INFO.maxDays}</b><span>${cycle === 1 ? 'дней отпуска' : 'дней к распределению'}</span></div>
-      <div class="limit"><b>${INFO.overlapPercent == null ? limit : escapeHtml(INFO.overlapPercent) + '%'}</b><span>${INFO.overlapPercent == null ? 'чел. одновременно' : 'от более короткого периода'}</span></div>
+      <div class="limit"><b>${INFO.overlapPercent == null ? limit : escapeHtml(INFO.overlapPercent) + '%'}</b><span>${INFO.overlapPercent == null ? 'чел. одновременно' : 'от более короткого срока, минимум 1 день'}</span></div>
       <div class="limit"><b>1</b><span>отправка</span></div>
     </div>
   </div>
@@ -186,7 +186,7 @@ function render() {
       </div>
       <div class="feedback" id="feedback"></div>
       <button class="primary" id="submitBtn" disabled>Отправить выбор</button>
-      <div class="locked-note">После отправки выбор можно сбросить до утверждения графика, пока ссылка действует.</div>
+      <div class="locked-note">Периоды будут на согласовании у руководителя. Пока выбор не утверждён и ссылка действует, его можно сбросить.</div>
     </div>
 
     <aside>
@@ -295,14 +295,14 @@ function setCalc(i) {
 
 function overlapRuleText() {
   if (INFO.overlapPercent == null) return `Одновременно могут отдыхать не более ${escapeHtml(INFO.limit)} сотрудников.`;
-  return `С отпуском коллеги может совпадать до ${escapeHtml(INFO.overlapPercent)}% более короткого периода. Праздники не входят в расчёт. Для ЦО, корпоративной связи и отдельных пар есть запрет на пересечение.`;
+  return `Один общий день с отпуском коллеги допустим. Более длинное пересечение считается по лимиту ${escapeHtml(INFO.overlapPercent)}% от более короткого периода. Если лимит превышен, выбор можно отправить на согласование. Праздники не входят в расчёт. Для ЦО, корпоративной связи и отдельных пар действует запрет на пересечение.`;
 }
 
 function overlapFeedback(period) {
   if (!Array.isArray(INFO.overlapPeriods)) {
     const count = busyCountFor(period.start, period.end);
     const limit = INFO.limit || 1;
-    return count < limit ? [] : [`Уже ${count} в отпуске, лимит ${limit}. Выберите другие даты.`];
+    return count < limit ? [] : [{ t: `Уже ${count} в отпуске, лимит ${limit}. Выберите другие даты.`, cls: 'err' }];
   }
   const days = calc(period.start, period.end)?.vac || 0;
   return INFO.overlapPeriods.flatMap((other) => {
@@ -310,13 +310,13 @@ function overlapFeedback(period) {
     const start = period.start > other.start ? period.start : other.start;
     const end = period.end < other.end ? period.end : other.end;
     const colleague = other.name ? ` с отпуском коллеги «${escapeHtml(other.name)}»` : ' с отпуском коллеги';
-    if (other.own) return [`Пересечение с вашим графиком ${fmtRange(start, end)}.`];
-    if (other.blocked) return [`Пересечение${colleague} запрещено ${fmtRange(start, end)}.`];
+    if (other.own) return [{ t: `Пересечение с вашим графиком ${fmtRange(start, end)}.`, cls: 'err' }];
+    if (other.blocked) return [{ t: `Пересечение${colleague} запрещено ${fmtRange(start, end)}.`, cls: 'err' }];
     const common = calc(start, end)?.vac || 0;
     const otherDays = calc(other.start, other.end)?.vac || 0;
-    const limit = Math.floor(Math.min(days, otherDays) * INFO.overlapPercent / 100);
+    const limit = Math.max(1, Math.floor(Math.min(days, otherDays) * INFO.overlapPercent / 100));
     if (common <= limit) return [];
-    return [`Пересечение${colleague} ${fmtRange(start, end)} — ${common} дн., допустимо ${limit}.`];
+    return [{ t: `Пересечение${colleague} ${fmtRange(start, end)} — ${common} дн., допустимо ${limit}. Период будет на согласовании у руководителя.`, cls: 'warn' }];
   });
 }
 
@@ -370,7 +370,7 @@ function validateLocal() {
   if (cycle === 1 && filled.length > 1) issues.push({ t: 'В первом цикле — один период.', cls: 'err' });
 
   for (const p of filled) {
-    overlapFeedback(p).forEach((t) => issues.push({ t, cls: 'err' }));
+    issues.push(...overlapFeedback(p));
   }
 
   if (!issues.length) issues.push({ t: 'Период подходит: ограничения соблюдены.', cls: 'ok' });
@@ -431,13 +431,13 @@ function renderDone() {
   }).join('');
   $('#pickFacts').innerHTML = [
     `<div class="fact">Норма: <b>28 дн.</b></div>`,
-    `<div class="fact">Статус: <b>период выбран</b></div>`,
+    `<div class="fact">Статус: <b>выбор отправлен</b></div>`,
     `<div class="fact">Отправлено: <b>${fmtDateRu(INFO.submittedAt)}</b></div>`,
   ].join('');
   $('#screen').innerHTML = `<div class="glass done-card">
     <div class="done-mark">✓</div>
     <h2>Готово, ${escapeHtml(INFO.emp.short.split(' ')[0])}</h2>
-    <p>Выбор отправлен руководителю. Он попадёт в график после проверки ограничений.</p>
+    <p>Выбор отправлен. Периоды переданы на согласование руководителю.</p>
     <div class="summary">${rows}</div>
     <p class="muted">Итого: <b>${sel.total || 0} ${plural(sel.total || 0, 'день', 'дня', 'дней')}</b> отпуска.</p>
     <button class="ghost" id="resetBtn" style="margin-top:8px">Сбросить и выбрать заново</button>

@@ -326,7 +326,7 @@ function validate(periods = state.entries) {
       const restriction = overlapRule(...people);
       const days = calcPeriod(start, end)?.vac || 0;
       const shorter = Math.min(calcPeriod(earlier.start, earlier.end)?.vac || 0, calcPeriod(entry.start, entry.end)?.vac || 0);
-      const limit = Math.floor(shorter * (D.rules.maxPercent ?? 10) / 100);
+      const limit = Math.max(1, Math.floor(shorter * (D.rules.maxPercent ?? 10) / 100));
       if (!restriction && days <= limit) continue;
       const issue = { type: 'err', kind: restriction || 'overlap', periods: [earlier, entry], start, end, days, limit };
       issues.push({ ...issue, text: describeCloudIssue(issue) });
@@ -952,7 +952,7 @@ function renderRules() {
       h: 'Из регламента (Confluence)',
       items: [
         'Ежегодный отпуск — <b>28 календарных дней</b>.',
-        `С отпуском коллеги может совпадать не более <b>${escapeHtml(D.rules.maxPercent ?? 10)}% более короткого периода</b>. Праздники не входят в расчёт.`,
+        `Один общий день с отпуском коллеги допустим. Для более длинного пересечения лимит составляет <b>${escapeHtml(D.rules.maxPercent ?? 10)}% более короткого периода</b> с округлением вниз. Если лимит превышен, решение принимает руководитель. Праздники не входят в расчёт.`,
         'Один период — <b>14–21 день</b>, минимальная продолжительность периода — <b>3 дня</b>.',
         'С 15 по 31 декабря — только по согласованию с руководителем ОТП.',
         'График на следующий год составляется <b>с октября по ноябрь</b> и утверждается руководителем ОТП и генеральным директором.',
@@ -1196,7 +1196,7 @@ ${info.forbiddenPeriods && info.forbiddenPeriods.length ? '\nЗапрещённ�
 ${link}
 
 Как считаются дни: отпуск в календарных днях, нерабочие праздничные дни в него не входят и продлевают отдых — в форме это видно как «14 дней + 1 пр.д».
-С отпуском коллеги может совпадать до ${D.rules.maxPercent ?? 10}% более короткого периода, с округлением вниз. Для ЦО, корпоративной связи и запрещённых пар действуют отдельные ограничения.
+Один общий день с отпуском коллеги допустим. При более длинном пересечении действует лимит ${D.rules.maxPercent ?? 10}% более короткого отпуска. Период сверх лимита можно отправить на согласование. Для ЦО, корпоративной связи и запрещённых пар действуют отдельные ограничения.
 
 Если ссылка не открывается или период нужно поменять — напишите руководителю ОТП.`;
 }
@@ -1242,7 +1242,7 @@ async function renderTokens() {
         const confirmed = periodConfirmed(period);
         if (confirmed) return `<div>${fmtRange(p.start, p.end)} · согласован</div>`;
         const index = reviewablePeriods.push(period) - 1;
-        return `<div>${fmtRange(p.start, p.end)}<div class="token-actions">
+        return `<div>${fmtRange(p.start, p.end)} · на согласовании<div class="token-actions">
           <button type="button" class="ghost" data-pick-accept="${index}">Согласовать</button>
           <button type="button" class="ghost danger" data-pick-reject="${index}">Отклонить период</button>
         </div></div>`;

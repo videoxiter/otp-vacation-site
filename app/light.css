@@ -73,6 +73,7 @@ body::before { background: linear-gradient(180deg, #e9f1fc, #f3f6fa 380px); }
 #cloudError:empty { display: none; }
 .feedback div.err { color: #a51d35; }
 .feedback div.ok { color: #116344; }
+.feedback div.warn { color: #78500c; }
 .verdict.top, .bd.pos b, .done-mark { color: #116344; }
 .done-mark.error { color: #a51d35; background: #fff0f2; border-color: #e7a4af; }
 .verdict.mid, .tag.warn { color: #855500; }
