@@ -137,6 +137,11 @@ function personDays(empId) {
     .reduce((s, e) => s + (calcPeriod(e.start, e.end)?.vac || 0), 0);
 }
 function overlaps(a, b) { return !(a.end < b.start || b.end < a.start); }
+function sameVacationPeriod(a, b) { return a.empId === b.empId && a.start === b.start && a.end === b.end; }
+function periodConfirmed(period) {
+  if (window.APP_CLOUD_STATE) return window.cloudBridge.isConfirmed(period);
+  return state.entries.some((entry) => entry.status === 'confirmed' && sameVacationPeriod(entry, period));
+}
 
 /* --------------------------------------------------------------- приоритеты */
 function maxClosed() {
@@ -287,9 +292,9 @@ function maxConcurrent() {
   return Math.max(1, Math.floor(D.employees.length * pct / 100));
 }
 
-function validate() {
+function validate(periods = state.entries) {
   const issues = [];
-  const entries = state.entries.slice().sort((a, b) => a.start.localeCompare(b.start));
+  const entries = periods.slice().sort((a, b) => a.start.localeCompare(b.start));
   const byId = Object.fromEntries(D.employees.map((e) => [e.id, e]));
   const name = (id) => escapeHtml(byId[id] ? byId[id].short : id);
 
@@ -298,19 +303,25 @@ function validate() {
     const c = calcPeriod(e.start, e.end);
     if (!c) continue;
     if (c.vac < D.rules.partMin) {
-      issues.push({ type: 'err', text: `<b>${name(e.empId)}</b>: период ${fmtRange(e.start, e.end)} — ${c.vac} дн. отпуска, минимум ${escapeHtml(D.rules.partMin)} дня.` });
+      issues.push({ type: 'err', periods: [e], text: `<b>${name(e.empId)}</b>: период ${fmtRange(e.start, e.end)} — ${c.vac} дн. отпуска, минимум ${escapeHtml(D.rules.partMin)} дня.` });
     }
     if (c.vac > 21) {
-      issues.push({ type: 'warn', text: `<b>${name(e.empId)}</b>: один период ${c.vac} дн. — по регламенту основная часть 14–21 день, остальное дробится.` });
+      issues.push({ type: 'warn', periods: [e], text: `<b>${name(e.empId)}</b>: один период ${c.vac} дн. — по регламенту основная часть 14–21 день, остальное дробится.` });
     }
   }
+  entries.forEach((entry, index) => {
+    for (const earlier of entries.slice(0, index)) {
+      if (earlier.empId !== entry.empId || !overlaps(earlier, entry)) continue;
+      issues.push({ type: 'err', kind: 'same_employee', periods: [earlier, entry], text: `<b>${name(entry.empId)}</b>: собственные периоды пересекаются (${fmtRange(earlier.start, earlier.end)} и ${fmtRange(entry.start, entry.end)}).` });
+    }
+  });
 
   // 2. запрещённые пары
   for (const [a, b] of D.rules.forbiddenPairs) {
     for (const ea of entries.filter((x) => x.empId === a)) {
       for (const eb of entries.filter((x) => x.empId === b)) {
         if (overlaps(ea, eb)) {
-          issues.push({ type: 'err', text: `<b>${name(a)} + ${name(b)}</b> не могут быть в отпуске одновременно (${fmtRange(ea.start, ea.end)} ∩ ${fmtRange(eb.start, eb.end)}).` });
+          issues.push({ type: 'err', kind: 'pair', periods: [ea, eb], text: `<b>${name(a)} + ${name(b)}</b> не могут быть в отпуске одновременно (${fmtRange(ea.start, ea.end)} ∩ ${fmtRange(eb.start, eb.end)}).` });
         }
       }
     }
@@ -323,7 +334,7 @@ function validate() {
       for (const ea of entries.filter((x) => x.empId === group[i])) {
         for (const eb of entries.filter((x) => x.empId === group[j])) {
           if (overlaps(ea, eb)) {
-            issues.push({ type: 'err', text: `<b>ЦО: ${name(group[i])} и ${name(group[j])}</b> — из сотрудников ЦО одновременно может отсутствовать только один (${fmtRange(ea.start, ea.end)}).` });
+            issues.push({ type: 'err', kind: 'exclusive', periods: [ea, eb], text: `<b>ЦО: ${name(group[i])} и ${name(group[j])}</b> — одновременно может отсутствовать только один (${fmtRange(ea.start, ea.end)} и ${fmtRange(eb.start, eb.end)}).` });
           }
         }
       }
@@ -352,39 +363,47 @@ function validate() {
       if (lastR && dayDiff(lastR.end, d) === 1 && lastR.names === names) lastR.end = d;
       else ranges.push({ start: d, end: d, names });
     }
-    ranges.slice(0, 4).forEach((r) => {
+    ranges.forEach((r) => {
       issues.push({
         type: 'err',
+        kind: 'limit',
+        periods: entries.filter((e) => overlaps(e, r)),
         text: `<b>Лимит ${escapeHtml(D.rules.maxPercent)}% отдела</b> (максимум ${limit} ${plural(limit, 'человек', 'человека', 'человек')} одновременно) превышен ${fmtRange(r.start, r.end)}: ${r.names}.`,
       });
     });
-    if (ranges.length > 4) issues.push({ type: 'err', text: `…и ещё ${ranges.length - 4} ${plural(ranges.length - 4, 'интервал', 'интервала', 'интервалов')} с превышением лимита.` });
   }
 
   // 5. декабрь 15–31
   for (const e of entries) {
     const from = D.rules.decemberRestricted.from;
     if (parse(e.end) >= parse(from) && e.start <= D.rules.decemberRestricted.to) {
-      issues.push({ type: 'warn', text: `<b>${name(e.empId)}</b>: ${fmtRange(e.start, e.end)} попадает на 15–31 декабря — только по согласованию с руководителем ОТП.` });
+      issues.push({ type: 'warn', periods: [e], text: `<b>${name(e.empId)}</b>: ${fmtRange(e.start, e.end)} попадает на 15–31 декабря — только по согласованию с руководителем ОТП.` });
     }
   }
 
   // 6. норма 28 дней на человека
   for (const e of D.employees) {
-    const days = personDays(e.id);
-    if (state.entries.length === 0) break;   // пустой график — не засоряем подсказки
+    const employeePeriods = entries.filter((period) => period.empId === e.id);
+    const days = new Set(employeePeriods.flatMap((period) => {
+      const dates = [];
+      for (let day = parse(period.start); day <= parse(period.end); day = addDays(day, 1)) {
+        const info = DAYMAP.get(iso(day));
+        if (info && info.k !== 'holiday') dates.push(iso(day));
+      }
+      return dates;
+    })).size;
+    if (entries.length === 0) break;
     if (days === 0) {
       issues.push({ type: 'warn', text: `<b>${escapeHtml(e.short)}</b>: не внесено ни одного периода — план неполный.` });
     } else if (days > D.rules.totalDays) {
-      issues.push({ type: 'warn', text: `<b>${escapeHtml(e.short)}</b>: ${days} дн. — больше нормы ${escapeHtml(D.rules.totalDays)}.` });
+      issues.push({ type: 'err', kind: 'total', periods: employeePeriods, text: `<b>${escapeHtml(e.short)}</b>: ${days} дн. — больше нормы ${escapeHtml(D.rules.totalDays)}.` });
     } else if (days < D.rules.totalDays && days > 0) {
       const main = entries.filter((x) => x.empId === e.id).some((x) => (calcPeriod(x.start, x.end)?.vac || 0) >= 14);
       if (!main) issues.push({ type: 'warn', text: `<b>${escapeHtml(e.short)}</b>: нет периода 14+ дней (основная часть отпуска).` });
     }
   }
 
-  const errors = issues.filter((i) => i.type === 'err').length;
-  return { issues, errors, warnings: issues.filter((i) => i.type === 'warn').length };
+  return issues;
 }
 
 /* ------------------------------------------------------------------- рендер */
@@ -661,6 +680,10 @@ function addEntry() {
   const s = pick.start, e = pick.end;
   const c = calcPeriod(s, e);
   if (!c) return;
+  if (state.entries.some((entry) => sameVacationPeriod(entry, { empId: pick.empId, start: s, end: e }))) {
+    toast('Этот период уже есть в графике', true);
+    return;
+  }
   const emp = D.employees.find((x) => x.id === pick.empId);
   const sub = suggestSubstitute(pick.empId, s, e);
   state.entries.push({
@@ -714,17 +737,124 @@ function renderGantt() {
 }
 
 function renderIssues() {
-  const { issues, errors, warnings } = validate();
+  const issues = validate();
+  const errors = issues.filter(blocksBulkConfirmation).length;
+  const warnings = issues.filter((issue) => issue.type === 'warn').length;
   $('#issueBadges').innerHTML = `
     <span class="pill ${errors ? 'bad' : 'ok'}">${errors ? errors + ' ' + plural(errors, 'ошибка', 'ошибки', 'ошибок') : 'ошибок нет'}</span>
     <span class="pill ${warnings ? 'warn' : ''}">${warnings ? warnings + ' ' + plural(warnings, 'предупреждение', 'предупреждения', 'предупреждений') : 'предупреждений нет'}</span>`;
   if (!issues.length) {
     $('#issues').innerHTML = `<li class="ok">✓ Ограничения соблюдены, график можно утверждать.</li>`;
   } else {
-    $('#issues').innerHTML = issues.map((i) => `<li class="${i.type === 'err' ? 'err' : 'warn'}">${i.type === 'err' ? '✕' : '!'} <span>${i.text}</span></li>`).join('');
+    $('#issues').innerHTML = issues.map((issue) => {
+      const approved = issue.type === 'err' && !blocksBulkConfirmation(issue);
+      const tone = approved ? 'ok' : issue.type;
+      const label = approved ? '✓' : tone === 'err' ? '✕' : '!';
+      return `<li class="${tone}">${label} <span>${issue.text}${approved ? ' <b>Периоды согласованы.</b>' : ''}</span></li>`;
+    }).join('');
   }
-  $('#confirmBtn').disabled = errors > 0 || state.entries.filter((e) => e.status === 'draft').length === 0;
-  return { errors };
+  $('#confirmBtn').disabled = issues.some(blocksBulkConfirmation) || !state.entries.some((e) => e.status === 'draft');
+  window.renderVacationReview(window.cloudBridge?.getScheduleIssues() || []);
+}
+
+function blocksBulkConfirmation(issue) {
+  return issue.type === 'err' && issue.periods.some((period) => !periodConfirmed(period));
+}
+
+function describeCloudIssue(issue) {
+  const people = issue.periods.map((period) => {
+    const employee = D.employees.find((person) => person.id === period.empId);
+    return `${escapeHtml(employee?.short || period.empId)} (${fmtRange(period.start, period.end)})`;
+  }).join(', ');
+  const reason = {
+    same_employee: 'Пересекаются периоды одного сотрудника',
+    exclusive: 'Одновременно может отсутствовать только один сотрудник ЦО',
+    pair: 'Этим сотрудникам нельзя быть в отпуске одновременно',
+    limit: `Превышен лимит одновременного отсутствия (${escapeHtml(issue.limit)} чел.)`,
+    total: `Превышена годовая норма (${escapeHtml(issue.days)} из ${escapeHtml(issue.limit)} дн.)`,
+  }[issue.kind];
+  const dates = issue.start && issue.end ? ` · ${fmtRange(issue.start, issue.end)}` : '';
+  return `${reason}${dates}. ${people}.`;
+}
+
+function vacationReviewIssues() {
+  const periods = state.entries.slice();
+  if (window.APP_CLOUD_STATE) {
+    for (const invitation of tokensCache.filter((token) => token.status === 'submitted')) {
+      for (const dates of invitation.selection?.periods || []) {
+        const period = { ...dates, empId: invitation.empId, source: 'employee' };
+        if (!periods.some((entry) => sameVacationPeriod(entry, period))) periods.push(period);
+      }
+    }
+  }
+  return validate(periods).filter((issue) => issue.periods);
+}
+
+window.renderVacationReview = (cloudIssues = []) => {
+  const review = $('#vacationReview');
+  const rows = $('#vacationReviewPeriods');
+  const byPeriod = new Map();
+  const add = (period, reason) => {
+    const entry = state.entries.find((item) => sameVacationPeriod(item, period));
+    if (periodConfirmed(period)) return;
+    const key = JSON.stringify([period.empId, period.start, period.end]);
+    if (!byPeriod.has(key)) byPeriod.set(key, { period: entry || { ...period, source: 'employee' }, reasons: new Set() });
+    byPeriod.get(key).reasons.add(reason);
+  };
+  const reported = cloudIssues.filter((issue) => Array.isArray(issue.periods));
+  for (const issue of reported) {
+    for (const period of issue.periods) add(period, describeCloudIssue(issue));
+  }
+  for (const issue of vacationReviewIssues()) {
+    if (reported.some((report) => report.kind === issue.kind && report.periods.length === issue.periods.length
+      && report.periods.every((period) => issue.periods.some((item) => sameVacationPeriod(item, period))))) continue;
+    for (const period of issue.periods) {
+      add(period, issue.text);
+    }
+  }
+  const items = [...byPeriod.values()];
+  review.hidden = items.length === 0;
+  rows.innerHTML = items.map(({ period, reasons }, index) => {
+    const employee = D.employees.find((person) => person.id === period.empId);
+    return `<li class="vacation-review-row"><div><strong>${escapeHtml(employee?.short || period.empId)} · ${fmtRange(period.start, period.end)}</strong>
+      <ul>${[...reasons].map((reason) => `<li>${reason}</li>`).join('')}</ul></div>
+      <div class="token-actions">
+        <button type="button" class="ghost" data-review-accept="${index}">Согласовать</button>
+        <button type="button" class="ghost danger" data-review-reject="${index}">Отклонить</button>
+      </div></li>`;
+  }).join('');
+  $$('[data-review-accept], [data-review-reject]', rows).forEach((button) => {
+    const accept = button.hasAttribute('data-review-accept');
+    const { period, reasons } = items[Number(accept ? button.dataset.reviewAccept : button.dataset.reviewReject)];
+    button.addEventListener('click', () => decideVacationPeriod(period, accept, button, [...reasons]));
+  });
+};
+
+async function decideVacationPeriod(period, accept, button, reasons = []) {
+  const employee = D.employees.find((person) => person.id === period.empId);
+  const subject = `${employee?.short || period.empId}, ${fmtRange(period.start, period.end)}`;
+  const details = document.createElement('div');
+  details.innerHTML = reasons.join('\n');
+  const message = accept ? `Согласовать период «${subject}»?` : `Отклонить период «${subject}» и освободить эти даты?`;
+  if (!window.confirm(message + (accept && reasons.length ? '\n\n' + details.textContent : ''))) return;
+  button.disabled = true;
+  try {
+    let accepted = accept ? { ...period, status: 'confirmed' } : null;
+    if (window.APP_CLOUD_STATE) accepted = await window.cloudBridge.reviewPeriod(period, accept);
+    state.entries = state.entries.filter((entry) => !sameVacationPeriod(entry, period));
+    if (accepted) state.entries.push(accepted);
+    if (!accept) {
+      for (const invitation of tokensCache.filter((token) => token.empId === period.empId && token.status === 'submitted')) {
+        invitation.selection.periods = invitation.selection.periods.filter((entry) => entry.start !== period.start || entry.end !== period.end);
+      }
+    }
+    saveState(false);
+    renderAll();
+    toast(accept ? 'Период согласован' : 'Период отклонён');
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message, true);
+  }
 }
 
 function renderTable() {
@@ -740,21 +870,33 @@ function renderTable() {
       const emp = byId[x.empId];
       const sub = x.sub ? byId[x.sub] : null;
       const bad = (c.vac < D.rules.partMin);
+      const confirmed = periodConfirmed(x);
       return `<tr>
         <td><b>${escapeHtml(emp ? emp.short : x.empId)}</b><div class="muted" style="font-size:10.5px">${emp ? escapeHtml(emp.role.slice(0, 34) + (emp.role.length > 34 ? '…' : '')) : ''}</div></td>
         <td class="num">${fmtRange(x.start, x.end)}</td>
         <td class="num"><b>${c.vac}</b>${c.holidays ? ` <span class="plus-prod">+${c.holidays} пр.д</span>` : ''}</td>
         <td class="num muted">${c.work}</td>
         <td class="muted">${escapeHtml(sub ? sub.short : '—')}</td>
-        <td><span class="badge ${x.status === 'confirmed' ? 'ok' : (bad ? 'bad' : 'draft')}">${x.status === 'confirmed' ? 'утверждён' : 'черновик'}</span></td>
-        <td style="text-align:right">${x.status === 'confirmed' && window.APP_CLOUD_STATE
+        <td><span class="badge ${confirmed ? 'ok' : (bad ? 'bad' : 'draft')}">${confirmed ? 'утверждён' : 'черновик'}</span></td>
+        <td style="text-align:right">${confirmed && window.APP_CLOUD_STATE
           ? `<button class="ghost" data-unconfirm="${escapeHtml(x.id)}">Снять утверждение</button>`
           : ''}
+          ${!confirmed ? `<button class="ghost" data-accept-period="${escapeHtml(x.id)}">Согласовать</button>
+          <button class="ghost danger" data-reject-period="${escapeHtml(x.id)}">Отклонить</button>` : ''}
           <button class="ghost danger" data-del="${escapeHtml(x.id)}">Удалить период</button>
         </td>
       </tr>`;
     }).join('');
   }
+  $$('#entriesTable [data-accept-period], #entriesTable [data-reject-period]').forEach((button) => {
+    const accept = button.hasAttribute('data-accept-period');
+    const id = accept ? button.dataset.acceptPeriod : button.dataset.rejectPeriod;
+    const entry = rows.find((item) => item.id === id);
+    button.addEventListener('click', () => {
+      const reasons = vacationReviewIssues().filter((issue) => issue.periods.some((period) => sameVacationPeriod(period, entry))).map((issue) => issue.text);
+      return decideVacationPeriod(entry, accept, button, reasons);
+    });
+  });
   $$('#entriesTable [data-del]').forEach((b) => b.addEventListener('click', async () => {
     const entry = state.entries.find((x) => x.id === b.dataset.del);
     const employee = byId[entry.empId];
@@ -786,6 +928,10 @@ function renderTable() {
     </div>`;
   }).join('');
 }
+window.renderSavedVacationPeriods = () => {
+  renderIssues();
+  renderTable();
+};
 
 /* ---------------------------------------------------------------- календарь */
 function renderCalendar() {
@@ -1119,14 +1265,27 @@ async function renderTokens() {
     return;
   }
   const byId = Object.fromEntries(D.employees.map((e) => [e.id, e]));
+  const reviewablePeriods = [];
   tb.innerHTML = tokensCache.map((t) => {
     const emp = byId[t.empId] || t.emp || { short: t.empId, fio: t.empId };
     const months = (t.months || []).length === 12 ? 'любой' : (t.months || []).map((m) => MONTHS_SHORT[m - 1]).join(', ');
     const st = t.status === 'open' ? 'ожидает' : t.status === 'submitted' ? 'выбрал' : t.status === 'revoked' ? 'погашена' : 'истекла';
     const cls = t.status === 'open' ? 'draft' : t.status === 'submitted' ? 'ok' : 'bad';
-    const sel = t.selection && t.selection.periods
+    let sel = t.selection && t.selection.periods
       ? t.selection.periods.map((p) => fmtRange(p.start, p.end)).join('; ') + ` (${escapeHtml(t.selection.total)} дн.)`
       : '—';
+    if (t.status === 'submitted' && window.APP_CLOUD_STATE) {
+      sel = (t.selection?.periods || []).map((p) => {
+        const period = { empId: t.empId, start: p.start, end: p.end, source: 'employee' };
+        const confirmed = periodConfirmed(period);
+        if (confirmed) return `<div>${fmtRange(p.start, p.end)} · согласован</div>`;
+        const index = reviewablePeriods.push(period) - 1;
+        return `<div>${fmtRange(p.start, p.end)}<div class="token-actions">
+          <button type="button" class="ghost" data-pick-accept="${index}">Согласовать</button>
+          <button type="button" class="ghost danger" data-pick-reject="${index}">Отклонить период</button>
+        </div></div>`;
+      }).join('');
+    }
     return `<tr>
       <td><b>${escapeHtml(emp.short)}</b></td>
       <td class="muted">${t.cycle === 1 ? 'осн.' : 'остаток'}</td>
@@ -1142,6 +1301,16 @@ async function renderTokens() {
       </div></td>
     </tr>`;
   }).join('');
+  window.renderVacationReview(window.cloudBridge?.getScheduleIssues() || []);
+
+  $$('[data-pick-accept], [data-pick-reject]', tb).forEach((button) => {
+    const accept = button.hasAttribute('data-pick-accept');
+    const period = reviewablePeriods[Number(accept ? button.dataset.pickAccept : button.dataset.pickReject)];
+    button.addEventListener('click', () => {
+      const reasons = vacationReviewIssues().filter((issue) => issue.periods.some((item) => sameVacationPeriod(item, period))).map((issue) => issue.text);
+      return decideVacationPeriod(period, accept, button, reasons);
+    });
+  });
 
   $$('[data-copy]').forEach((b) => b.addEventListener('click', () => {
     const t = tokensCache.find((x) => x.token === b.dataset.copy);
@@ -1348,8 +1517,7 @@ function bindUi() {
   $('#addBtn').addEventListener('click', addEntry);
 
   $('#confirmBtn').addEventListener('click', () => {
-    const { errors } = validate();
-    if (errors) { toast('Есть ошибки — утвердить нельзя', true); return; }
+    if (validate().some(blocksBulkConfirmation)) { toast('Рассмотрите спорные периоды по отдельности', true); return; }
     const drafts = state.entries.filter((e) => e.status === 'draft');
     if (!drafts.length) { toast('Нечего утверждать'); return; }
     drafts.forEach((e) => { e.status = 'confirmed'; });

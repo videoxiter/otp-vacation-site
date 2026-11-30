@@ -502,3 +502,11 @@ input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+.vacation-review-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.vacation-review-row ul { margin: 6px 0; padding-inline-start: 18px; }

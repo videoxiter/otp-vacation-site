@@ -15,6 +15,7 @@
   const status = document.getElementById('cloudStatus');
   const button = document.getElementById('cloudLogin');
   const resolveButton = document.getElementById('cloudResolve');
+  const reviewButton = document.getElementById('cloudReview');
   const restoreButton = document.getElementById('cloudRestore');
   const retryButton = document.getElementById('cloudRetry');
   const dialog = document.getElementById('cloudDialog');
@@ -28,6 +29,8 @@
   let stopped = false;
   let saveTask = null;
   let lastPayload = null;
+  let scheduleIssues = [];
+  let reviewing = false;
 
   function canonical(value) {
     if (Array.isArray(value)) return value.map(canonical);
@@ -49,7 +52,7 @@
   }
 
   function storePending() {
-    const record = { payload: pending, base: pendingBase, savedAt: Date.now() };
+    const record = { payload: pending, base: pendingBase, issues: scheduleIssues, savedAt: Date.now() };
     const backup = JSON.stringify(record);
     localStorage.setItem(backupKey, backup);
     sessionStorage.setItem(pendingKey, backup);
@@ -59,6 +62,12 @@
   function setStatus(message, error) {
     status.textContent = message;
     status.classList.toggle('cloud-error', !!error);
+  }
+
+  function setScheduleIssues(issues) {
+    scheduleIssues = issues;
+    reviewButton.hidden = issues.length === 0;
+    window.renderVacationReview?.(issues);
   }
 
   function storeSession(value) {
@@ -79,7 +88,16 @@
     }
     const response = await fetch(base + path, { ...options, headers, cache: 'no-store' });
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.message || data?.error_description || data?.error || 'Не удалось связаться с Supabase.');
+    if (!response.ok) {
+      const error = new Error(data?.message || data?.error_description || data?.error || 'Не удалось связаться с Supabase.');
+      if (data?.code === '23514' && typeof data.details === 'string') {
+        try {
+          const issues = JSON.parse(data.details);
+          if (Array.isArray(issues)) error.scheduleIssues = issues;
+        } catch { /* Другие ошибки проверки могут содержать обычный текст. */ }
+      }
+      throw error;
+    }
     return data;
   }
 
@@ -106,7 +124,7 @@
   }
 
   async function drain() {
-    if (saving || stopped || !session || revision === null) return;
+    if (saving || stopped || reviewing || !session || revision === null) return;
     saving = true;
     try {
       while (pending && !stopped) {
@@ -121,17 +139,24 @@
           revision = row.revision;
           const next = await persist(payload, revision);
           if (!Number.isSafeInteger(next)) throw new Error('Сервер вернул некорректную версию графика.');
+          const confirmed = payload.state.entries.some((entry) => entry.status === 'confirmed'
+            && !window.cloudBridge.isConfirmed(entry));
           revision = next;
           lastPayload = payload;
+          setScheduleIssues([]);
+          if (confirmed) window.renderSavedVacationPeriods?.();
           if (pending) { pendingBase = payload; storePending(); }
           if (!pending) sessionStorage.removeItem(pendingKey);
           if (!pending) setStatus('Сохранено в облаке');
         } catch (error) {
           if (!pending) pending = payload;
           stopped = true;
+          setScheduleIssues(error.scheduleIssues || []);
           resolveButton.hidden = false;
           retryButton.hidden = false;
           setStatus('Не сохранено в облаке: ' + error.message + ' Скачайте JSON перед обновлением страницы.', true);
+          try { storePending(); }
+          catch { /* Первая резервная копия уже была записана при постановке на сохранение. */ }
         }
       }
     } finally {
@@ -175,6 +200,7 @@
     },
     async refreshRevision() {
       if (saveTask) await saveTask;
+      if (reviewing) throw new Error('Дождитесь сохранения решения по периоду.');
       if (stopped) throw new Error('Есть изменения, не сохранённые в облаке. Скачайте JSON.');
       const row = await readCloud();
       if (saving || pending || !row || JSON.stringify(canonical(row.payload)) !== JSON.stringify(canonical(lastPayload))) {
@@ -190,6 +216,50 @@
     },
     async discardSelection(invitationId) {
       return changeAndReload('discard_vacation_selection', { p_id: invitationId });
+    },
+    getScheduleIssues() {
+      return scheduleIssues;
+    },
+    isConfirmed(period) {
+      return lastPayload?.state?.entries?.some((entry) => entry.status === 'confirmed'
+        && entry.empId === period.empId && entry.start === period.start && entry.end === period.end);
+    },
+    async reviewPeriod(period, accept) {
+      if (reviewing) throw new Error('Дождитесь сохранения предыдущего решения.');
+      reviewing = true;
+      try {
+        if (saveTask) await saveTask;
+        const row = await readCloud();
+        const basePayload = pending ? pendingBase : lastPayload;
+        if (!row || JSON.stringify(canonical(row.payload)) !== JSON.stringify(canonical(basePayload))) {
+          throw new Error('График изменён в другом окне. Скачайте JSON и обновите страницу.');
+        }
+        const result = await window.cloudBridge.rpc('review_vacation_period', {
+          expected_revision: row.revision, p_period: period, p_accept: accept,
+        });
+        if (!Number.isSafeInteger(result?.revision) || !Array.isArray(result?.payload?.state?.entries)) {
+          throw new Error('Сервер вернул неполный график.');
+        }
+        const matches = (entry) => entry.empId === period.empId && entry.start === period.start && entry.end === period.end;
+        const savedEntries = result.payload.state.entries.filter(matches);
+        revision = result.revision;
+        lastPayload = result.payload;
+        stopped = false;
+        resolveButton.hidden = true;
+        retryButton.hidden = true;
+        setScheduleIssues([]);
+        if (pending) {
+          pending.state.entries = pending.state.entries.filter((entry) => !matches(entry)).concat(savedEntries);
+          pendingBase = lastPayload;
+          storePending();
+        } else {
+          setStatus('Сохранено в облаке');
+        }
+        return savedEntries[0] || null;
+      } finally {
+        reviewing = false;
+        if (pending && !stopped) saveTask = drain();
+      }
     },
   };
 
@@ -224,6 +294,7 @@
           retryButton.hidden = false;
           window.APP_DATA = JSON.parse(JSON.stringify(saved.payload.data));
           window.APP_CLOUD_STATE = JSON.parse(JSON.stringify(saved.payload.state));
+          setScheduleIssues(Array.isArray(saved.issues) ? saved.issues : []);
           setStatus('Есть неподтверждённые изменения. Скачайте JSON перед открытием облачного графика.', true);
         } else {
           window.APP_DATA = JSON.parse(JSON.stringify(row.payload.data));
@@ -257,6 +328,10 @@
     sessionStorage.removeItem(pendingKey);
     location.reload();
   });
+  reviewButton.addEventListener('click', () => {
+    document.querySelector('[data-tab="planner"]').click();
+    document.getElementById('vacationReview').focus();
+  });
   restoreButton.addEventListener('click', () => {
     const available = backups();
     if (!available.length) return;
@@ -272,6 +347,7 @@
     location.reload();
   });
   retryButton.addEventListener('click', async () => {
+    if (reviewing) return;
     if (!pending || !pendingBase) return setStatus('Для этой копии скачайте JSON и сравните с облачным графиком.', true);
     try {
       const row = await readCloud();

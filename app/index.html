@@ -19,7 +19,7 @@
     </div>
   </div>
   <div class="facts" id="facts"></div>
-  <div class="cloud-controls"><span id="cloudStatus" role="status">График на этом устройстве</span><button class="ghost" id="cloudRestore" hidden>Локальная копия</button><button class="ghost" id="cloudRetry" hidden>Повторить сохранение</button><button class="ghost" id="cloudResolve" hidden>Открыть облачный график</button><button class="ghost" id="cloudLogin">Войти</button></div>
+  <div class="cloud-controls"><span id="cloudStatus" role="status">График на этом устройстве</span><button class="ghost" id="cloudReview" hidden>Разобрать нарушения</button><button class="ghost" id="cloudRestore" hidden>Локальная копия</button><button class="ghost" id="cloudRetry" hidden>Повторить сохранение</button><button class="ghost" id="cloudResolve" hidden>Открыть облачный график</button><button class="ghost" id="cloudLogin">Войти</button></div>
 </header>
 
 <nav class="tabs" id="tabs">
@@ -142,6 +142,10 @@
         <div class="issue-badges" id="issueBadges"></div>
       </div>
       <ul class="issues" id="issues"></ul>
+      <section id="vacationReview" tabindex="-1" aria-labelledby="vacationReviewTitle" hidden>
+        <h4 id="vacationReviewTitle">Периоды на рассмотрении</h4>
+        <ul class="issues" id="vacationReviewPeriods"></ul>
+      </section>
     </div>
 
     <div class="glass table-card">
