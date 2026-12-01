@@ -252,18 +252,18 @@ function renderReference() {
       <li>Выбирайте даты только в разрешённых месяцах. После отправки выбор можно сбросить до утверждения, пока ссылка действует.</li>
       <li>С 15 по 31 декабря — только по согласованию.</li>
     </ul></details>
-    <details class="glass reference-card"><summary>Производственный календарь 2027</summary><p class="muted">Красный — праздник, синий — выходной или перенос, жёлтый — рабочая суббота, белый — рабочий день.</p><div class="reference-months">${MONTHS_FULL.map((name, m) => {
+    <details class="glass reference-card"><summary>Производственный календарь 2027</summary><p class="muted">Розовый — праздник, сиреневый — перенесённый выходной, серый — обычный выходной, жёлтый — рабочая суббота. Наведите на дату, чтобы узнать подробности.</p><div class="reference-months">${MONTHS_FULL.map((name, m) => {
       const offset = (new Date(2027,m,1).getDay()+6)%7, count = new Date(2027,m+1,0).getDate();
       const cells = Array(offset).fill('<span></span>');
       for (let d=1; d<=count; d++) {
         const key = `2027-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-        const k = DAYMAP.get(key) || 'work';
-        cells.push(`<span class="calendar-${escapeHtml(k)}" title="${key}: ${escapeHtml(k)}">${d}</span>`);
+        const info = window.vacationCalendarDay(key, INFO.calendar || { holidays: INFO.calendarHolidays });
+        cells.push(`<span class="calendar-${escapeHtml(info.kind)}" title="${escapeHtml(info.title)}" aria-label="${escapeHtml(info.title)}" tabindex="0">${d}</span>`);
       }
       return `<div class="reference-month"><h4>${name}</h4><div class="reference-days">${['пн','вт','ср','чт','пт','сб','вс'].map(x => `<b>${x}</b>`).join('')}${cells.join('')}</div></div>`;
     }).join('')}</div></details>`;
   $('#screen').appendChild(target);
-  window.vacationTimeline(target.querySelector('#employeeTimeline'), () => INFO.colleagues || []);
+  window.vacationTimeline(target.querySelector('#employeeTimeline'), () => INFO.colleagues || [], INFO.calendar || { holidays: INFO.calendarHolidays });
 }
 
 function renderRows() {

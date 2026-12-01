@@ -717,7 +717,7 @@ function addEntry() {
 
 let refreshTimeline;
 function renderGantt() {
-  if (!refreshTimeline) refreshTimeline = window.vacationTimeline($('#managerTimeline'), () => state.entries.map(e => ({ ...e, name: (D.employees.find(p => p.id === e.empId) || {}).short || e.empId })));
+  if (!refreshTimeline) refreshTimeline = window.vacationTimeline($('#managerTimeline'), () => state.entries.map(e => ({ ...e, name: (D.employees.find(p => p.id === e.empId) || {}).short || e.empId })), CAL);
   else refreshTimeline();
   const { ordered, head } = buildRanking();
   const rows = head ? [head, ...ordered] : ordered;
@@ -1017,11 +1017,11 @@ function renderCalendar() {
     for (let i = 0; i < offset; i++) cells.push('<div class="day empty"></div>');
     for (let d = 1; d <= daysInMonth; d++) {
       const key = `2027-${pad(m)}-${pad(d)}`;
-      const info = DAYMAP.get(key);
+      const info = window.vacationCalendarDay(key, CAL);
       const who = entriesByDay.get(key) || [];
       const dots = who.slice(0, 4).map(() => '<i></i>').join('');
-      const title = `${d} ${MONTHS_GEN[m - 1]}` + (who.length ? ' · ' + who.map((id) => (D.employees.find((e) => e.id === id) || {}).short).join(', ') : '');
-      cells.push(`<div class="day ${escapeHtml(info ? info.k : 'work')}${key === TODAY_ISO ? ' today' : ''}" title="${escapeHtml(title)}">${d}${who.length ? `<span class="dots">${dots}</span>` : ''}</div>`);
+      const title = info.title + (who.length ? ' · ' + who.map((id) => (D.employees.find((e) => e.id === id) || {}).short).join(', ') : '');
+      cells.push(`<div class="day ${escapeHtml(info.kind)}${key === TODAY_ISO ? ' today' : ''}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" tabindex="0">${d}${who.length ? `<span class="dots">${dots}</span>` : ''}</div>`);
     }
     html.push(`<div class="month glass" style="--i:${m - 1}">
       <h4>${MONTHS_FULL[m - 1]} <span>${escapeHtml(stat.work)} раб. · ${escapeHtml(stat.off)} вых.</span></h4>
