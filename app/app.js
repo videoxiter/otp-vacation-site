@@ -616,7 +616,7 @@ function managerAvailability() {
   }
   const common = window.vacationAvailability({ holidays: CAL.holidays, occupied: allPeriods, remaining: 0 });
   target.innerHTML = `<details open><summary>Даты без отпусков в отделе · ${common.freeRanges.length} интервалов</summary>
-    <p>${common.freeRanges.length ? common.freeRanges.map((period) => `${fmtRange(period.start, period.end)} (${calcPeriod(period.start, period.end).vac} дн.)`).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>`;
+    <p>${common.freeRanges.length ? common.freeRanges.map((period) => `${fmtRange(period.start, period.end)} (${calcPeriod(period.start, period.end).vac} дн.)`).join('; ') : 'Свободных интервалов от 3 отпускных дней без пересечений не осталось.'}</p></details>`;
   const employee = D.employees.find((person) => person.id === pick.empId);
   if (!employee) {
     target.insertAdjacentHTML('beforeend', '<p>Выберите сотрудника в форме, чтобы увидеть подходящие периоды.</p>');

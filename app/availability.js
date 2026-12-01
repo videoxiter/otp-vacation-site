@@ -32,7 +32,7 @@
     }
 
     const remaining = Math.max(0, options.remaining ?? 28);
-    const minimum = options.minDays ?? 3;
+    const minimum = Math.max(3, options.minDays ?? 3);
     let target = Math.min(options.maxDays ?? 14, remaining);
     // После выбора должен оставаться остаток, достаточный для следующей части.
     if (options.cycle === 2 && remaining > target && remaining - target < minimum) {
@@ -78,6 +78,6 @@
       monthsSeen.add(month);
       return true;
     });
-    return { freeRanges, suggestions, remaining };
+    return { freeRanges: freeRanges.filter((period) => vacationDays(period) >= 3), suggestions, remaining };
   };
 })();
