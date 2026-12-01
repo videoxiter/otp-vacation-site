@@ -599,6 +599,61 @@ function renderQuick() {
   }));
 }
 
+function managerAvailability() {
+  const target = $('#managerAvailability');
+  if (window.APP_CLOUD_STATE && tokenLoadStatus !== 'ready') {
+    target.textContent = tokenLoadStatus === 'error'
+      ? 'Не удалось проверить отправленные заявки. Обновите список в «Доступах».'
+      : 'Проверяем график и отправленные заявки…';
+    return;
+  }
+  const allPeriods = state.entries.slice();
+  for (const token of tokensCache.filter((item) => item.status === 'submitted')) {
+    for (const dates of token.selection?.periods || []) {
+      const period = { ...dates, empId: token.empId };
+      if (!allPeriods.some((entry) => sameVacationPeriod(entry, period))) allPeriods.push(period);
+    }
+  }
+  const common = window.vacationAvailability({ holidays: CAL.holidays, occupied: allPeriods, remaining: 0 });
+  const employee = D.employees.find((person) => person.id === pick.empId);
+  if (!employee) return;
+  const own = allPeriods.filter((period) => period.empId === employee.id);
+  const usedDays = new Set();
+  for (const period of own) {
+    for (let day = parse(period.start); day <= parse(period.end); day = addDays(day, 1)) {
+      if (!CAL.holidays.includes(iso(day))) usedDays.add(iso(day));
+    }
+  }
+  const invitation = tokensCache.find((token) => token.empId === employee.id && token.status === 'open');
+  const remaining = Math.max(0, D.rules.totalDays - usedDays.size);
+  const cycle = invitation?.cycle || (usedDays.size > 0 ? 2 : 1);
+  const suggested = window.vacationAvailability({
+    holidays: CAL.holidays, months: invitation?.months, forbidden: invitation?.forbiddenPeriods,
+    remaining, cycle, percent: D.rules.maxPercent,
+    minDays: cycle === 2 ? 3 : (invitation?.minDays || D.rules.mainMin),
+    maxDays: cycle === 2 ? 14 : (invitation?.maxDays || D.rules.mainMax),
+    approvalDates: { start: D.rules.decemberRestricted.from, end: D.rules.decemberRestricted.to },
+    occupied: allPeriods.map((period) => ({
+      ...period, own: period.empId === employee.id,
+      blocked: Boolean(overlapRule(employee, D.employees.find((person) => person.id === period.empId) || { id: period.empId })),
+    })),
+  });
+  target.innerHTML = `<details open><summary>Даты без отпусков в отделе · ${common.freeRanges.length} интервалов</summary>
+    <p>${common.freeRanges.length ? common.freeRanges.map((period) => fmtRange(period.start, period.end)).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>
+    <h4>Подходящие периоды для ${escapeHtml(employee.short)} · остаток ${remaining} дн.</h4>
+    <p class="muted">Учитываются график, отправленные заявки и ограничения действующей ссылки. Показано по одному варианту на месяц. Выбор сотрудника — в форме ниже.</p>
+    <div class="quick availability-options">${suggested.suggestions.map((period, index) =>
+      `<button type="button" class="ghost" data-manager-free="${index}">${fmtRange(period.start, period.end)} · ${period.days} дн.${period.overlap ? ' · допустимое пересечение' : ''}${period.approval ? ' · декабрь, по согласованию' : ''}</button>`).join('')}</div>
+    ${!suggested.suggestions.length ? `<p>${remaining < 3 ? 'Остаток меньше минимальной части отпуска.' : 'Подходящих периодов по текущим ограничениям не найдено. Проверьте даты для индивидуального согласования.'}</p>` : ''}`;
+  $$('[data-manager-free]', target).forEach((button) => button.addEventListener('click', () => {
+    const period = suggested.suggestions[Number(button.dataset.managerFree)];
+    $('#startDate').value = period.start;
+    $('#endDate').value = period.end;
+    updateCalc();
+    $('#calcFormula').scrollIntoView({ block: 'nearest' });
+  }));
+}
+
 function updateCalc() {
   const s = $('#startDate').value, e = $('#endDate').value;
   pick.start = s; pick.end = e;
@@ -1053,6 +1108,7 @@ const API_BASE = (() => {
 })();
 let apiOnline = false;
 let tokensCache = [];
+let tokenLoadStatus = 'loading';
 const issuedCloudTokens = new Map();
 let accessForm = { empId: null, cycle: 1 };
 
@@ -1254,14 +1310,18 @@ async function renderTokens() {
   try {
     const data = await api('/api/tokens');
     tokensCache = data.tokens || [];
+    tokenLoadStatus = 'ready';
   } catch (e) {
     tokensCache = [];
+    tokenLoadStatus = 'error';
+    managerAvailability();
     $('#tokensTable tbody').innerHTML = '<tr><td colspan="7" class="muted"></td></tr>';
     $('#tokensTable tbody td').textContent = 'Не удалось загрузить ссылки: ' + e.message;
     $('#tokensCount').textContent = '';
     return;
   }
   $('#tokensCount').textContent = tokensCache.length ? `(${tokensCache.length})` : '';
+  managerAvailability();
   const tb = $('#tokensTable tbody');
   if (!tokensCache.length) {
     tb.innerHTML = `<tr><td colspan="7" class="muted" style="padding:18px 10px">Ссылок пока нет — выдайте первую слева.</td></tr>`;
@@ -1482,6 +1542,7 @@ function renderAll() {
   renderPriority();
   renderSelect();
   renderQuick();
+  managerAvailability();
   updateCalc();
   renderGantt();
   renderIssues();
@@ -1515,7 +1576,7 @@ function bindUi() {
   $('#deferNewHire').addEventListener('change', (e) => { state.deferNewHire = e.target.checked; saveState(); renderAll(); });
 
   // планировщик
-  $('#empSelect').addEventListener('change', (e) => { pick.empId = e.target.value; renderQuick(); updateCalc(); });
+  $('#empSelect').addEventListener('change', (e) => { pick.empId = e.target.value; renderQuick(); managerAvailability(); updateCalc(); });
   $('#startDate').addEventListener('change', updateCalc);
   $('#endDate').addEventListener('change', updateCalc);
   $('#previousMonth').addEventListener('click', () => { mobileMonth = (mobileMonth + 11) % 12; renderMobileSchedule(); });

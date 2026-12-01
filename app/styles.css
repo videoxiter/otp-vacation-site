@@ -516,3 +516,6 @@ input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
 .period-review-note.err { border-color: #fb7185; background: rgba(251, 113, 133, .1); color: #fecdd3; }
 .period-review-note.warn { border-color: #f59e0b; background: rgba(245, 158, 11, .1); color: #fde68a; }
 .period-review-note.info { border-color: #38bdf8; background: rgba(56, 189, 248, .1); color: #bae6fd; }
+.availability-card { padding: 20px; margin-bottom: 18px; }
+.availability-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.availability-options button { white-space: normal; text-align: left; }

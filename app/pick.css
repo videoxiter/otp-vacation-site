@@ -49,6 +49,8 @@
 .feedback div.err { border-color: rgba(251, 113, 133, .4); background: rgba(251, 113, 133, .09); color: #fecdd3; }
 .feedback div.ok { border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .09); color: #bbf7d0; }
 .feedback div.warn { border-color: rgba(245, 158, 11, .45); background: rgba(245, 158, 11, .09); color: #fde68a; }
+.availability-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.availability-options button { white-space: normal; text-align: left; }
 
 .side-block { padding: 20px 22px; margin-bottom: 14px; }
 .side-block h4 { margin: 0 0 10px; font-size: 13px; }

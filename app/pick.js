@@ -164,7 +164,7 @@ function render() {
         ? `Первый цикл: выберите <b>один</b> период отпуска — <b>${INFO.minDays}–${INFO.maxDays} дней</b>.`
         : `Второй цикл: распределите весь остаток из 28 дней отпуска. Выберите один или несколько периодов по <b>3–14 дней</b> каждый, пока остаток не станет равен нулю.`}
         <br>Разрешённые месяцы: <b>${monthsTxt}</b>.${INFO.comment ? '<br>Комментарий руководителя: ' + escapeHtml(INFO.comment) : ''}</p>
-      <p>Доступные даты: <b>${allowed.length ? allowed.map(p => fmtRange(p.start, p.end)).join('; ') : 'нет доступных дат — обратитесь к руководителю'}</b>.</p>
+      <p>Разрешённые даты: <b>${allowed.length ? allowed.map(p => fmtRange(p.start, p.end)).join('; ') : 'нет доступных дат — обратитесь к руководителю'}</b>.</p>
     </div>
     <div class="limits">
       <div class="limit"><b>${cycle === 1 ? `${INFO.minDays}–${INFO.maxDays}` : INFO.maxDays}</b><span>${cycle === 1 ? 'дней отпуска' : 'дней к распределению'}</span></div>
@@ -173,6 +173,10 @@ function render() {
     </div>
   </div>
 
+  <section class="glass reference-card" aria-labelledby="employeeAvailabilityTitle">
+    <h3 id="employeeAvailabilityTitle">Свободные даты и периоды для вас</h3>
+    <div id="employeeAvailability" aria-live="polite"></div>
+  </section>
   <div class="pick-grid">
     <div class="glass form-block pick-form" id="formBlock">
       <h3>${cycle === 1 ? 'Ваш период' : 'Ваши периоды'}</h3>
@@ -239,7 +243,7 @@ function renderReference() {
   target.className = 'pick-reference';
   const rules = INFO.rules || {};
   const allowed = allowedRanges();
-  target.innerHTML = `<div class="glass reference-card"><h3>Доступные даты для выбора</h3><p>${allowed.length ? allowed.map(p => fmtRange(p.start, p.end)).join('; ') : 'Нет доступных дат — обратитесь к руководителю.'}</p><p class="muted">Занятость коллег и правила отдела могут дополнительно ограничивать выбор.</p></div>
+  target.innerHTML = `<div class="glass reference-card"><h3>Разрешённые даты по ссылке</h3><p>${allowed.length ? allowed.map(p => fmtRange(p.start, p.end)).join('; ') : 'Нет доступных дат — обратитесь к руководителю.'}</p><p class="muted">Свободные периоды с учётом занятости коллег показаны над формой выбора.</p></div>
     <div class="glass reference-card"><h3>График отпусков коллег</h3><p class="muted">Показаны выбранные и внесённые периоды. Используйте + и − для перехода от года к месяцу и дню.</p><div id="employeeTimeline"></div></div>
     <details class="glass reference-card"><summary>Правила выбора отпуска</summary><ul>
       <li>Годовая норма — ${escapeHtml(rules.totalDays ?? 28)} дней; праздничные дни в отпуск не входят.</li>
@@ -291,6 +295,39 @@ function setCalc(i) {
   if (!el) return;
   const c = calc(periods[i].start, periods[i].end);
   el.innerHTML = c ? `<b>${c.vac}</b> дн.${c.hol ? ` + ${c.hol} пр.д` : ''} <span style="color:#64748b;margin-left:6px">${c.work} раб.</span>` : '<span style="color:#64748b">выберите даты</span>';
+}
+
+function renderEmployeeAvailability() {
+  const target = $('#employeeAvailability');
+  if (!target) return;
+  const selected = INFO.cycle === 2 ? periods.filter((period) => period.start && period.end && period.start <= period.end) : [];
+  const selectedDays = selected.reduce((sum, period) => sum + (calc(period.start, period.end)?.vac || 0), 0);
+  const occupied = INFO.overlapPeriods || (INFO.ranges || []).map((period) => ({ ...period, blocked: true }));
+  const available = window.vacationAvailability({
+    holidays: INFO.calendarHolidays || INFO.calendar?.holidays,
+    months: INFO.months, forbidden: INFO.forbiddenPeriods, occupied, selected,
+    remaining: Math.max(0, INFO.maxDays - selectedDays),
+    cycle: INFO.cycle, minDays: INFO.cycle === 2 ? 3 : INFO.minDays,
+    maxDays: INFO.cycle === 2 ? 14 : INFO.maxDays, percent: INFO.overlapPercent,
+  });
+  target.innerHTML = `<p>Осталось выбрать ${available.remaining} дн. Учитываются разрешённые месяцы, запреты и занятость коллег.</p>
+    <details open><summary>Свободные даты без пересечений · ${available.freeRanges.length} интервалов</summary>
+      <p>${available.freeRanges.length ? available.freeRanges.map((period) => fmtRange(period.start, period.end)).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>
+    <div class="availability-options">${available.suggestions.map((period, index) =>
+      `<button type="button" class="ghost" data-employee-free="${index}">${fmtRange(period.start, period.end)} · ${period.days} дн.${period.overlap ? ' · допустимое пересечение' : ''}${period.approval ? ' · декабрь, по согласованию' : ''}</button>`).join('')}</div>
+    ${!available.suggestions.length ? `<p>${available.remaining === 0 ? 'Все дни выбраны. Проверьте замечания в форме и отправьте выбор.' : 'Подходящих периодов по текущим ограничениям не найдено. Обратитесь к руководителю для согласования дат.'}</p>` : '<p class="muted">Нажмите на период, чтобы перенести даты в форму. Показано по одному варианту на месяц.</p>'}`;
+  $$('[data-employee-free]', target).forEach((button) => button.addEventListener('click', () => {
+    const period = available.suggestions[Number(button.dataset.employeeFree)];
+    const dates = { start: period.start, end: period.end };
+    if (INFO.cycle === 1) periods = [dates];
+    else {
+      const empty = periods.findIndex((item) => !item.start || !item.end);
+      if (empty >= 0) periods[empty] = dates;
+      else periods.push(dates);
+    }
+    renderRows();
+    $('#formBlock').scrollIntoView({ block: 'nearest' });
+  }));
 }
 
 function overlapRuleText() {
@@ -394,6 +431,7 @@ function update() {
   }
   $('#feedback').innerHTML = v.issues.map((i) => `<div class="${i.cls}">${i.cls === 'err' ? '✕' : (i.cls === 'ok' ? '✓' : '›')} ${i.t}</div>`).join('');
   $('#submitBtn').disabled = !v.ok;
+  renderEmployeeAvailability();
 }
 
 async function submit() {
