@@ -312,9 +312,9 @@ function renderEmployeeAvailability() {
   });
   target.innerHTML = `<p>Осталось выбрать ${available.remaining} дн. Учитываются разрешённые месяцы, запреты и занятость коллег.</p>
     <details open><summary>Свободные даты без пересечений · ${available.freeRanges.length} интервалов</summary>
-      <p>${available.freeRanges.length ? available.freeRanges.map((period) => fmtRange(period.start, period.end)).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>
+      <p>${available.freeRanges.length ? available.freeRanges.map((period) => `${fmtRange(period.start, period.end)} (${calc(period.start, period.end).vac} дн.)`).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>
     <div class="availability-options">${available.suggestions.map((period, index) =>
-      `<button type="button" class="ghost" data-employee-free="${index}">${fmtRange(period.start, period.end)} · ${period.days} дн.${period.overlap ? ' · допустимое пересечение' : ''}${period.approval ? ' · декабрь, по согласованию' : ''}</button>`).join('')}</div>
+      `<button type="button" class="ghost" data-employee-free="${index}">${fmtRange(period.start, period.end)} (${period.days} дн.)${period.overlap ? ' · допустимое пересечение' : ''}${period.approval ? ' · декабрь, по согласованию' : ''}</button>`).join('')}</div>
     ${!available.suggestions.length ? `<p>${available.remaining === 0 ? 'Все дни выбраны. Проверьте замечания в форме и отправьте выбор.' : 'Подходящих периодов по текущим ограничениям не найдено. Обратитесь к руководителю для согласования дат.'}</p>` : '<p class="muted">Нажмите на период, чтобы перенести даты в форму. Показано по одному варианту на месяц.</p>'}`;
   $$('[data-employee-free]', target).forEach((button) => button.addEventListener('click', () => {
     const period = available.suggestions[Number(button.dataset.employeeFree)];
