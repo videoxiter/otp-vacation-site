@@ -615,8 +615,13 @@ function managerAvailability() {
     }
   }
   const common = window.vacationAvailability({ holidays: CAL.holidays, occupied: allPeriods, remaining: 0 });
+  target.innerHTML = `<details open><summary>Даты без отпусков в отделе · ${common.freeRanges.length} интервалов</summary>
+    <p>${common.freeRanges.length ? common.freeRanges.map((period) => fmtRange(period.start, period.end)).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>`;
   const employee = D.employees.find((person) => person.id === pick.empId);
-  if (!employee) return;
+  if (!employee) {
+    target.insertAdjacentHTML('beforeend', '<p>Выберите сотрудника в форме, чтобы увидеть подходящие периоды.</p>');
+    return;
+  }
   const own = allPeriods.filter((period) => period.empId === employee.id);
   const usedDays = new Set();
   for (const period of own) {
@@ -638,13 +643,11 @@ function managerAvailability() {
       blocked: Boolean(overlapRule(employee, D.employees.find((person) => person.id === period.empId) || { id: period.empId })),
     })),
   });
-  target.innerHTML = `<details open><summary>Даты без отпусков в отделе · ${common.freeRanges.length} интервалов</summary>
-    <p>${common.freeRanges.length ? common.freeRanges.map((period) => fmtRange(period.start, period.end)).join('; ') : 'Свободных дат без пересечений не осталось.'}</p></details>
-    <h4>Подходящие периоды для ${escapeHtml(employee.short)} · остаток ${remaining} дн.</h4>
+  target.insertAdjacentHTML('beforeend', `<h4>Подходящие периоды для ${escapeHtml(employee.short)} · остаток ${remaining} дн.</h4>
     <p class="muted">Учитываются график, отправленные заявки и ограничения действующей ссылки. Показано по одному варианту на месяц. Выбор сотрудника — в форме ниже.</p>
     <div class="quick availability-options">${suggested.suggestions.map((period, index) =>
       `<button type="button" class="ghost" data-manager-free="${index}">${fmtRange(period.start, period.end)} · ${period.days} дн.${period.overlap ? ' · допустимое пересечение' : ''}${period.approval ? ' · декабрь, по согласованию' : ''}</button>`).join('')}</div>
-    ${!suggested.suggestions.length ? `<p>${remaining < 3 ? 'Остаток меньше минимальной части отпуска.' : 'Подходящих периодов по текущим ограничениям не найдено. Проверьте даты для индивидуального согласования.'}</p>` : ''}`;
+    ${!suggested.suggestions.length ? `<p>${remaining < 3 ? 'Остаток меньше минимальной части отпуска.' : 'Подходящих периодов по текущим ограничениям не найдено. Проверьте даты для индивидуального согласования.'}</p>` : ''}`);
   $$('[data-manager-free]', target).forEach((button) => button.addEventListener('click', () => {
     const period = suggested.suggestions[Number(button.dataset.managerFree)];
     $('#startDate').value = period.start;

@@ -3,6 +3,7 @@
   'use strict';
 
   const config = window.APP_CONFIG || {};
+  const assetVersion = document.currentScript?.src?.split('?')[1] || '';
   const base = (config.supabaseUrl || '').replace(/\/$/, '');
   const key = config.supabasePublishableKey || '';
   const storageKey = 'otp2027.cloud.session';
@@ -266,7 +267,7 @@
   function startApp() {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'app.js';
+      script.src = 'app.js' + (assetVersion ? '?' + assetVersion : '');
       script.onload = resolve;
       script.onerror = () => reject(new Error('Не удалось загрузить приложение.'));
       document.body.append(script);
