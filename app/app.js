@@ -579,6 +579,10 @@ function renderSelect() {
   $('#pickHint').textContent = cur
     ? (cur.isHead && state.headQueue ? 'вне очереди' : (r ? 'место ' + r.place + ' из ' + ordered.length : ''))
     : '';
+  const exportSelect = $('#exportEmployeeSelect');
+  const previousExport = exportSelect.value || pick.empId;
+  exportSelect.innerHTML = D.employees.map(employee => `<option value="${escapeHtml(employee.id)}">${escapeHtml(employee.fio)}</option>`).join('');
+  if ([...exportSelect.options].some(option => option.value === previousExport)) exportSelect.value = previousExport;
 }
 
 function renderQuick() {
@@ -1507,18 +1511,20 @@ function renderAccess() {
 }
 
 
-function toMarkdown() {
-  const byId = Object.fromEntries(D.employees.map((e) => [e.id, e]));
-  const rows = state.entries.slice().sort((a, b) => a.start.localeCompare(b.start));
-  let out = '||ФИО|Период|Дней|пр.д.|Рабочих|ВрИО|Статус||\n';
-  rows.forEach((x) => {
-    const c = calcPeriod(x.start, x.end);
-    const emp = byId[x.empId];
-    out += `|${emp.fio}|${fmtRange(x.start, x.end)}|${c.vac}|${c.holidays || '—'}|${c.work}|${x.sub ? byId[x.sub].fio : '—'}|${x.status === 'confirmed' ? 'утверждён' : 'черновик'}|\n`;
-  });
-  out += `\nИтого периодов: ${rows.length}. Праздничных дней внутри периодов: ${rows.reduce((s, x) => s + (calcPeriod(x.start, x.end)?.holidays || 0), 0)}.\n`;
-  out += `\nИсточник: производственный календарь РФ 2027 (ПП РФ от 17.09.2026 № 1187). Дни отпуска — календарные, без нерабочих праздничных (ст. 120 ТК РФ).\n`;
-  return out;
+function exportVacation(kind, employeeId) {
+  if (window.APP_CLOUD_STATE && tokenLoadStatus !== 'ready') {
+    toast('Дождитесь загрузки заявок. При ошибке обновите список в «Доступах».', true);
+    return;
+  }
+  const entries = state.entries.map(entry => ({ ...entry, status: periodConfirmed(entry) ? 'confirmed' : 'draft' }));
+  for (const token of tokensCache.filter(item => item.status === 'submitted')) {
+    for (const period of token.selection?.periods || []) {
+      const entry = { ...period, empId: token.empId, status: 'draft' };
+      if (!entries.some(existing => sameVacationPeriod(existing, entry))) entries.push(entry);
+    }
+  }
+  try { window.openVacationExport({ data: D, entries }, kind, employeeId); }
+  catch (error) { toast(error.message || 'Не удалось подготовить выгрузку', true); }
 }
 
 function toast(msg, isErr) {
@@ -1592,7 +1598,7 @@ function bindUi() {
     if (!drafts.length) { toast('Нечего утверждать'); return; }
     drafts.forEach((e) => { e.status = 'confirmed'; });
     saveState(); renderAll();
-    toast(`Утверждено периодов: ${drafts.length}. Теперь можно скопировать для Confluence.`);
+    toast(`Утверждено периодов: ${drafts.length}. Теперь можно выгрузить график.`);
   });
 
   $('#clearAll').addEventListener('click', () => {
@@ -1610,16 +1616,41 @@ function bindUi() {
     }, null, 2));
   });
 
-  $('#exportMd').addEventListener('click', async () => {
-    const md = toMarkdown();
-    try {
-      await navigator.clipboard.writeText(md);
-      toast('Таблица для Confluence скопирована в буфер');
-    } catch (e) {
-      download('grafik-otpuskov-2027.md', md, 'text/markdown');
-      toast('Буфер недоступен — файл .md скачан');
-    }
+  $('#exportConfluence').addEventListener('click', () => {
+    $('#confluenceStatus').textContent = 'Будут выгружены сохранённый облачный график и отправленные заявки.';
+    $('#confluenceResult').hidden = true;
+    $('#confluenceDialog').showModal();
   });
+  $('#confluenceCancel').addEventListener('click', () => $('#confluenceDialog').close());
+  $('#confluencePreview').addEventListener('click', () => exportVacation('confluence'));
+  $('#confluenceForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = $('#confluencePublish');
+    const status = $('#confluenceStatus');
+    const result = $('#confluenceResult');
+    if (!window.APP_CLOUD_STATE) { status.textContent = 'Для публикации войдите в облако как руководитель.'; return; }
+    button.disabled = true;
+    status.textContent = 'Создаём страницу Confluence…';
+    result.hidden = true;
+    const setLink = url => {
+      const link = new URL(url);
+      if (link.origin !== 'https://confluence.centrofinans.ru') throw new Error('Сервер вернул неизвестный адрес страницы.');
+      result.href = link.href;
+      result.hidden = false;
+    };
+    try {
+      const page = await window.cloudBridge.publishConfluence($('#confluenceTitle').value);
+      setLink(page.url);
+      status.textContent = 'Страница создана.';
+    } catch (error) {
+      status.textContent = error.status === 404
+        ? 'Серверная выгрузка в Confluence ещё не подключена. PDF-предпросмотр доступен.'
+        : error.message || 'Не удалось выгрузить график.';
+      if (error.url) setLink(error.url);
+    } finally { button.disabled = false; }
+  });
+  $('#exportSchedule').addEventListener('click', () => exportVacation('schedule'));
+  $('#exportEmployee').addEventListener('click', () => exportVacation('employee', $('#exportEmployeeSelect').value));
 
   // стартовые значения
   $('#startDate').value = '2027-04-05';

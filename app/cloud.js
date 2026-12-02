@@ -91,6 +91,8 @@
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       const error = new Error(data?.message || data?.error_description || data?.error || 'Не удалось связаться с Supabase.');
+      error.status = response.status;
+      if (typeof data?.url === 'string') error.url = data.url;
       if (data?.code === '23514' && typeof data.details === 'string') {
         try {
           const issues = JSON.parse(data.details);
@@ -198,6 +200,12 @@
     },
     rpc(name, args = {}) {
       return request('/rest/v1/rpc/' + name, { method: 'POST', body: JSON.stringify(args) });
+    },
+    async publishConfluence(title) {
+      await window.cloudBridge.refreshRevision();
+      return request('/functions/v1/publish-confluence', {
+        method: 'POST', body: JSON.stringify({ title, expected_revision: revision }),
+      });
     },
     async refreshRevision() {
       if (saveTask) await saveTask;

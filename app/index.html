@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>График отпусков ОТП — 2027</title>
-<link rel="stylesheet" href="styles.css?v=b47a5f5b95aa">
-<link rel="stylesheet" href="light.css?v=b47a5f5b95aa">
+<link rel="stylesheet" href="styles.css?v=de027239ff58">
+<link rel="stylesheet" href="light.css?v=de027239ff58">
 </head>
 <body>
 <div class="bg-orbs" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -157,7 +157,10 @@
       <div class="table-head">
         <h3>Внесённые периоды <span class="muted" id="entriesCount"></span></h3>
         <div class="actions">
-          <button class="ghost" id="exportMd">Скопировать для Confluence</button>
+          <button class="ghost" id="exportConfluence">Выгрузить в Confluence</button>
+          <button class="ghost" id="exportSchedule">Весь график / PDF</button>
+          <label class="field export-employee-field"><span>Сотрудник для PDF</span><select id="exportEmployeeSelect" aria-label="Сотрудник для выгрузки PDF"></select></label>
+          <button class="ghost" id="exportEmployee">График сотрудника / PDF</button>
           <button class="ghost" id="exportJson">Скачать JSON</button>
           <button class="ghost danger" id="clearAll">Очистить</button>
           <button class="primary" id="confirmBtn">Подтвердить</button>
@@ -293,12 +296,28 @@
     <div class="actions"><button type="button" class="ghost" id="cloudCancel">Отмена</button><button type="submit" class="primary">Войти</button></div>
   </form>
 </dialog>
+<dialog id="confluenceDialog">
+  <form id="confluenceForm">
+    <h2>Новая страница Confluence</h2>
+    <p>Страница будет создана рядом с графиком 2026 года по тому же образцу.</p>
+    <label class="field"><span>Название страницы</span><input id="confluenceTitle" value="График отпусков на 2027 г." required maxlength="200"></label>
+    <p id="confluenceStatus" role="status"></p>
+    <a id="confluenceResult" target="_blank" rel="noopener" hidden>Открыть страницу в Confluence</a>
+    <div class="actions">
+      <button type="button" class="ghost" id="confluencePreview">Предпросмотр / PDF</button>
+      <button type="button" class="ghost" id="confluenceCancel">Закрыть</button>
+      <button type="submit" class="primary" id="confluencePublish">Создать страницу</button>
+    </div>
+  </form>
+</dialog>
 
-<script src="timeline.js?v=b47a5f5b95aa"></script>
-<script src="availability.js?v=b47a5f5b95aa"></script>
+<script src="timeline.js?v=de027239ff58"></script>
+<script src="availability.js?v=de027239ff58"></script>
+<script src="confluence.js?v=de027239ff58"></script>
+<script src="export.js?v=de027239ff58"></script>
 <script src="config.js"></script>
 <script src="demo-data.js"></script>
 
-<script src="cloud.js?v=b47a5f5b95aa"></script>
+<script src="cloud.js?v=de027239ff58"></script>
 </body>
 </html>
