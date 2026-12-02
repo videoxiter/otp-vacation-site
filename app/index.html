@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>График отпусков ОТП — 2027</title>
-<link rel="stylesheet" href="styles.css?v=de027239ff58">
-<link rel="stylesheet" href="light.css?v=de027239ff58">
+<link rel="stylesheet" href="styles.css?v=914d95b639d3">
+<link rel="stylesheet" href="light.css?v=914d95b639d3">
 </head>
 <body>
 <div class="bg-orbs" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -159,8 +159,7 @@
         <div class="actions">
           <button class="ghost" id="exportConfluence">Выгрузить в Confluence</button>
           <button class="ghost" id="exportSchedule">Весь график / PDF</button>
-          <label class="field export-employee-field"><span>Сотрудник для PDF</span><select id="exportEmployeeSelect" aria-label="Сотрудник для выгрузки PDF"></select></label>
-          <button class="ghost" id="exportEmployee">График сотрудника / PDF</button>
+          <button class="ghost" id="exportEmployee">Скачать PDF по каждому сотруднику</button>
           <button class="ghost" id="exportJson">Скачать JSON</button>
           <button class="ghost danger" id="clearAll">Очистить</button>
           <button class="primary" id="confirmBtn">Подтвердить</button>
@@ -311,13 +310,14 @@
   </form>
 </dialog>
 
-<script src="timeline.js?v=de027239ff58"></script>
-<script src="availability.js?v=de027239ff58"></script>
-<script src="confluence.js?v=de027239ff58"></script>
-<script src="export.js?v=de027239ff58"></script>
+<script src="timeline.js?v=914d95b639d3"></script>
+<script src="availability.js?v=914d95b639d3"></script>
+<script src="confluence.js?v=914d95b639d3"></script>
+<script src="export.js?v=914d95b639d3"></script>
+<script src="employee-pdf.js?v=914d95b639d3"></script>
 <script src="config.js"></script>
 <script src="demo-data.js"></script>
 
-<script src="cloud.js?v=de027239ff58"></script>
+<script src="cloud.js?v=914d95b639d3"></script>
 </body>
 </html>

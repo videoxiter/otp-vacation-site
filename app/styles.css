@@ -519,7 +519,5 @@ input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
 .availability-card { padding: 20px; margin-bottom: 18px; }
 .availability-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .availability-options button { white-space: normal; text-align: left; }
-.export-employee-field { min-width: 180px; max-width: 260px; margin: 0; }
-.export-employee-field select { min-height: 34px; }
 #confluenceDialog { width: min(600px, calc(100% - 32px)); padding: 24px; color: var(--text); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 16px; }
 #confluenceDialog .actions { margin-top: 16px; }

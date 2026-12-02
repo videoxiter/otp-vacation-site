@@ -579,10 +579,6 @@ function renderSelect() {
   $('#pickHint').textContent = cur
     ? (cur.isHead && state.headQueue ? 'вне очереди' : (r ? 'место ' + r.place + ' из ' + ordered.length : ''))
     : '';
-  const exportSelect = $('#exportEmployeeSelect');
-  const previousExport = exportSelect.value || pick.empId;
-  exportSelect.innerHTML = D.employees.map(employee => `<option value="${escapeHtml(employee.id)}">${escapeHtml(employee.fio)}</option>`).join('');
-  if ([...exportSelect.options].some(option => option.value === previousExport)) exportSelect.value = previousExport;
 }
 
 function renderQuick() {
@@ -1511,7 +1507,7 @@ function renderAccess() {
 }
 
 
-function exportVacation(kind, employeeId) {
+async function exportVacation(kind, employeeId, progress) {
   if (window.APP_CLOUD_STATE && tokenLoadStatus !== 'ready') {
     toast('Дождитесь загрузки заявок. При ошибке обновите список в «Доступах».', true);
     return;
@@ -1523,7 +1519,13 @@ function exportVacation(kind, employeeId) {
       if (!entries.some(existing => sameVacationPeriod(existing, entry))) entries.push(entry);
     }
   }
-  try { window.openVacationExport({ data: D, entries }, kind, employeeId); }
+  try {
+    const snapshot = { data: JSON.parse(JSON.stringify(D)), entries };
+    if (kind === 'employees') {
+      const count = await window.downloadEmployeeVacationPdfs(snapshot, progress);
+      toast(`Подготовлены отдельные PDF сотрудников: ${count}. Если браузер запросит, разрешите скачивание нескольких файлов.`);
+    } else window.openVacationExport(snapshot, kind, employeeId);
+  }
   catch (error) { toast(error.message || 'Не удалось подготовить выгрузку', true); }
 }
 
@@ -1650,7 +1652,14 @@ function bindUi() {
     } finally { button.disabled = false; }
   });
   $('#exportSchedule').addEventListener('click', () => exportVacation('schedule'));
-  $('#exportEmployee').addEventListener('click', () => exportVacation('employee', $('#exportEmployeeSelect').value));
+  $('#exportEmployee').addEventListener('click', async () => {
+    const button = $('#exportEmployee');
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Готовим PDF…';
+    try { await exportVacation('employees', null, (ready, total) => { button.textContent = `Готовим PDF ${ready} из ${total}…`; }); }
+    finally { button.disabled = false; button.textContent = label; }
+  });
 
   // стартовые значения
   $('#startDate').value = '2027-04-05';
